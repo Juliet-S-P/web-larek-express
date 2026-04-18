@@ -8,26 +8,32 @@ import { notFound } from './middlewares/notFound';
 import path from 'path';
 import { errors } from 'celebrate';
 import { requestLogger, errorLogger } from './middlewares/logger';
+import cookieParser from 'cookie-parser';
+import authRouter from './routes/auth';
 
 const app = express();
 const PORT = 3000;
 
 app.use(requestLogger);
 
-app.use(cors());
+app.use(cors({
+  origin: true,
+  credentials: true,
+}));
 app.use(express.json());
+app.use(cookieParser());
 
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.use('/product', productRouter);
 app.use('/order', orderRouter);
+app.use('/auth', authRouter);
+
 
 app.use(notFound);
 
-app.use(errors());
-
 app.use(errorLogger);
-
+app.use(errors());
 app.use(errorHandler);
 
 app.get('/', (req, res) => {
