@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
+import { AppError } from '../utils/AppError';
 
 export const notFound = (req: Request, res: Response, next: NextFunction) => {
-  res.status(404).send({
-    message: 'Маршрут не найден',
-  });
+  next(new AppError('Маршрут не найден', 404));
 };

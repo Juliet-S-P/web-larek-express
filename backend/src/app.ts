@@ -1,50 +1,62 @@
 import express from 'express';
+import dotenv from 'dotenv';
+dotenv.config();
 import cors from 'cors';
 import mongoose from 'mongoose';
+import path from 'path';
+import cookieParser from 'cookie-parser';
+import { errors } from 'celebrate';
+
 import productRouter from './routes/product';
 import orderRouter from './routes/order';
+import authRouter from './routes/auth';
+import uploadRouter from './routes/upload';
+
+import { requestLogger, errorLogger } from './middlewares/logger';
 import { errorHandler } from './middlewares/errorHandler';
 import { notFound } from './middlewares/notFound';
-import path from 'path';
-import { errors } from 'celebrate';
-import { requestLogger, errorLogger } from './middlewares/logger';
-import cookieParser from 'cookie-parser';
-import authRouter from './routes/auth';
+
+dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 app.use(requestLogger);
 
 app.use(cors({
-  origin: true,
+  origin: process.env.ORIGIN_ALLOW,
   credentials: true,
 }));
+
 app.use(express.json());
 app.use(cookieParser());
 
-app.use(express.static(path.join(__dirname, '../public')));
+app.use('/images', express.static(path.resolve(process.cwd(), 'public/images')));
 
+app.use('/upload', uploadRouter);
 app.use('/product', productRouter);
 app.use('/order', orderRouter);
 app.use('/auth', authRouter);
-
-
-app.use(notFound);
-
-app.use(errorLogger);
-app.use(errors());
-app.use(errorHandler);
 
 app.get('/', (req, res) => {
   res.send({ message: 'API is working 🚀' });
 });
 
-const DB_ADDRESS = 'mongodb://127.0.0.1:27017/weblarek';
+app.use(errors());
 
-mongoose.connect(DB_ADDRESS)
+app.use(notFound);
+
+app.use(errorLogger);
+
+app.use(errorHandler);
+
+const DB_ADDRESS =
+  process.env.DB_ADDRESS || 'mongodb://127.0.0.1:27017/weblarek';
+
+mongoose
+  .connect(DB_ADDRESS)
   .then(() => {
-    console.log('Connected to MongoDB');
+    console.log(`Connected to MongoDB: ${DB_ADDRESS}`);
   })
   .catch((err) => {
     console.error('MongoDB connection error:', err);

@@ -1,11 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { Error as MongooseError } from 'mongoose';
 import { AppError } from '../utils/AppError';
-import {
-  BadRequestError,
-  ConflictError,
-  InternalServerError,
-} from '../utils/errors';
+import { isCelebrateError, CelebrateError } from 'celebrate';
+
+type MongoError = {
+  code?: number;
+};
 
 export const errorHandler = (
   err: unknown,
@@ -13,7 +13,17 @@ export const errorHandler = (
   res: Response,
   next: NextFunction
 ) => {
-  console.error(err);
+  if (isCelebrateError(err)) {
+    const celebrateErr = err as CelebrateError;
+
+    const details = Array.from(celebrateErr.details.values())
+      .map((detail) => detail.message)
+      .join(', ');
+
+    return res.status(400).send({
+      message: details || 'Некорректные данные запроса',
+    });
+  }
 
   if (err instanceof MongooseError.ValidationError) {
     return res.status(400).send({
@@ -21,12 +31,11 @@ export const errorHandler = (
     });
   }
 
-  if (
-    err instanceof Error &&
-    err.message.includes('E11000')
-  ) {
+  const mongoErr = err as MongoError;
+
+  if (mongoErr.code === 11000) {
     return res.status(409).send({
-      message: 'Товар с таким title уже существует',
+      message: 'Конфликт уникального поля (дубликат записи)',
     });
   }
 

@@ -1,6 +1,19 @@
-import mongoose from 'mongoose';
+import mongoose, { Document } from 'mongoose';
+import fs from 'fs';
+import path from 'path';
 
-const productSchema = new mongoose.Schema({
+export interface IProduct extends Document {
+  title: string;
+  description?: string;
+  category: string;
+  image: {
+    fileName: string;
+    originalName: string;
+  };
+  price: number | null;
+}
+
+const productSchema = new mongoose.Schema<IProduct>({
   title: {
     type: String,
     unique: true,
@@ -11,7 +24,6 @@ const productSchema = new mongoose.Schema({
 
   description: {
     type: String,
-    required: true,
   },
 
   category: {
@@ -30,4 +42,17 @@ const productSchema = new mongoose.Schema({
   },
 });
 
-export default mongoose.model('Product', productSchema);
+productSchema.post('findOneAndDelete', function (doc: IProduct | null) {
+  if (doc?.image?.fileName) {
+    const filePath = path.join(
+      'public',
+      doc.image.fileName.replace('/images/', 'images/')
+    );
+
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+});
+
+export default mongoose.model<IProduct>('product', productSchema);

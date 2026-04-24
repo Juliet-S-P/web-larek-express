@@ -1,21 +1,51 @@
 import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
-import * as jwt from 'jsonwebtoken';
+import jwt, { SignOptions, JwtPayload } from 'jsonwebtoken';
 import ms from 'ms';
 import User from '../models/user';
 import { AppError } from '../utils/AppError';
 
-const JWT_SECRET = 'secret-key';
+const JWT_SECRET = process.env.JWT_SECRET as string;
 
-interface JwtPayloadWithId extends jwt.JwtPayload {
+const ACCESS_EXP =
+  (process.env.AUTH_ACCESS_TOKEN_EXPIRY ?? '10m') as ms.StringValue;
+
+const REFRESH_EXP =
+  (process.env.AUTH_REFRESH_TOKEN_EXPIRY ?? '7d') as ms.StringValue;
+
+type TokenPayload = JwtPayload & {
   _id: string;
-}
+};
 
-export const register = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
+const toMs = (value: ms.StringValue): number => {
+  const result = ms(value);
+  if (typeof result !== 'number') {
+    throw new Error('Invalid ms format');
+  }
+  return result;
+};
+
+const signOptions = (exp: ms.StringValue): SignOptions => ({
+  expiresIn: exp,
+});
+
+const generateTokens = (id: string) => {
+  const accessToken = jwt.sign(
+    { _id: id },
+    JWT_SECRET,
+    signOptions(ACCESS_EXP)
+  );
+
+  const refreshToken = jwt.sign(
+    { _id: id },
+    JWT_SECRET,
+    signOptions(REFRESH_EXP)
+  );
+
+  return { accessToken, refreshToken };
+};
+
+export const register = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { email, password, name } = req.body;
 
@@ -29,45 +59,35 @@ export const register = async (
       email,
       password: hash,
       name,
+      tokens: [],
     });
 
-    const accessToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '10m' }
-    );
+    const { accessToken, refreshToken } = generateTokens(user._id.toString());
 
-    const refreshToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
-
-    user.tokens = user.tokens || [];
-    user.tokens.push({ token: refreshToken });
+    user.tokens = [{ token: refreshToken }];
     await user.save();
 
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: false,
       path: '/',
-      maxAge: ms('7d'),
+      maxAge: toMs(REFRESH_EXP),
     });
 
-    res.send({
-      user: {
-        email: user.email,
-        name: user.name,
-      },
+    return res.status(201).send({
+      user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
-  } catch (err: any) {
-    if (err.code === 11000) {
+
+  } catch (err) {
+    console.log('REGISTER ERROR:', err);
+
+    if (err && typeof err === 'object' && 'code' in err && (err as any).code === 11000) {
       return next(new AppError('Пользователь уже существует', 409));
     }
-    next(err);
+
+    return next(err);
   }
 };
 
@@ -79,7 +99,9 @@ export const login = async (
   try {
     const { email, password } = req.body;
 
-    const user = await User.findOne({ email }).select('+password +tokens');
+    const user = await User.findOne({ email }).select(
+      '+password +tokens'
+    );
 
     if (!user) {
       return next(new AppError('Неверный email или пароль', 401));
@@ -91,16 +113,8 @@ export const login = async (
       return next(new AppError('Неверный email или пароль', 401));
     }
 
-    const accessToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '10m' }
-    );
-
-    const refreshToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '7d' }
+    const { accessToken, refreshToken } = generateTokens(
+      user._id.toString()
     );
 
     user.tokens = user.tokens || [];
@@ -110,16 +124,12 @@ export const login = async (
     res.cookie('refreshToken', refreshToken, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: false,
       path: '/',
-      maxAge: ms('7d'),
+      maxAge: ms(REFRESH_EXP),
     });
 
     res.send({
-      user: {
-        email: user.email,
-        name: user.name,
-      },
+      user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
@@ -140,10 +150,13 @@ export const refreshAccessToken = async (
       return next(new AppError('Нет токена', 401));
     }
 
-    let payload: JwtPayloadWithId;
+    let payload: TokenPayload;
 
     try {
-      payload = jwt.verify(refreshToken, JWT_SECRET) as JwtPayloadWithId;
+      payload = jwt.verify(
+        refreshToken,
+        JWT_SECRET
+      ) as TokenPayload;
     } catch {
       return next(new AppError('Невалидный токен', 401));
     }
@@ -154,48 +167,34 @@ export const refreshAccessToken = async (
       return next(new AppError('Пользователь не найден', 404));
     }
 
-    user.tokens = user.tokens || [];
-
-    const isTokenExist = user.tokens.some(
-      (t) => t.token === refreshToken
+    const exist = user.tokens.some(
+      (t: { token: string }) => t.token === refreshToken
     );
 
-    if (!isTokenExist) {
+    if (!exist) {
       return next(new AppError('Невалидный токен', 401));
     }
 
-    const accessToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '10m' }
-    );
-
-    const newRefreshToken = jwt.sign(
-      { _id: user._id },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const { accessToken, refreshToken: newRefresh } =
+      generateTokens(user._id.toString());
 
     user.tokens = user.tokens.filter(
-      (t) => t.token !== refreshToken
+      (t: { token: string }) => t.token !== refreshToken
     );
 
-    user.tokens.push({ token: newRefreshToken });
+    user.tokens.push({ token: newRefresh });
 
     await user.save();
 
-    res.cookie('refreshToken', newRefreshToken, {
+    res.cookie('refreshToken', newRefresh, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: false,
       path: '/',
-      maxAge: ms('7d'),
+      maxAge: ms(REFRESH_EXP),
+    });
 
     res.send({
-      user: {
-        email: user.email,
-        name: user.name,
-      },
+      user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
@@ -216,10 +215,13 @@ export const logout = async (
       return next(new AppError('Нет токена', 401));
     }
 
-    let payload: JwtPayloadWithId;
+    let payload: TokenPayload;
 
     try {
-      payload = jwt.verify(refreshToken, JWT_SECRET) as JwtPayloadWithId;
+      payload = jwt.verify(
+        refreshToken,
+        JWT_SECRET
+      ) as TokenPayload;
     } catch {
       return next(new AppError('Невалидный токен', 401));
     }
@@ -230,10 +232,8 @@ export const logout = async (
       return next(new AppError('Пользователь не найден', 404));
     }
 
-    user.tokens = user.tokens || [];
-
     user.tokens = user.tokens.filter(
-      (t) => t.token !== refreshToken
+      (t: { token: string }) => t.token !== refreshToken
     );
 
     await user.save();
@@ -241,7 +241,6 @@ export const logout = async (
     res.clearCookie('refreshToken', {
       httpOnly: true,
       sameSite: 'lax',
-      secure: false,
       path: '/',
     });
 
@@ -257,32 +256,22 @@ export const getCurrentUser = async (
   next: NextFunction
 ) => {
   try {
-    const authHeader = req.headers.authorization;
+    const user = (req as unknown as { user: TokenPayload }).user;
 
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (!user) {
       return next(new AppError('Нет авторизации', 401));
     }
 
-    const token = authHeader.split(' ')[1];
+    const dbUser = await User.findById(user._id);
 
-    let payload: JwtPayloadWithId;
-
-    try {
-      payload = jwt.verify(token, JWT_SECRET) as JwtPayloadWithId;
-    } catch {
-      return next(new AppError('Невалидный токен', 401));
-    }
-
-    const user = await User.findById(payload._id);
-
-    if (!user) {
+    if (!dbUser) {
       return next(new AppError('Пользователь не найден', 404));
     }
 
     res.send({
       user: {
-        email: user.email,
-        name: user.name,
+        email: dbUser.email,
+        name: dbUser.name,
       },
       success: true,
     });
