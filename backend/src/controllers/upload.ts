@@ -1,8 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import path from 'path';
-import fs from 'fs';
+import fs from 'fs/promises';
+import AppError from '../utils/AppError';
 
 type RequestWithFile = Request & {
+  // eslint-disable-next-line no-undef
   file?: Express.Multer.File;
 };
 
@@ -12,34 +14,36 @@ const imagesDir = process.env.UPLOAD_PATH || 'public/images';
 const tempPath = path.resolve(process.cwd(), tempDir);
 const imagesPath = path.resolve(process.cwd(), imagesDir);
 
-export const uploadFile = async (
+const uploadFile = async (
   req: RequestWithFile,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     if (!req.file) {
-      return next(new Error('Файл не передан'));
+      return next(new AppError('Файл не передан', 400));
     }
 
-    if (!fs.existsSync(imagesPath)) {
-      fs.mkdirSync(imagesPath, { recursive: true });
-    }
+    await fs.mkdir(imagesPath, { recursive: true });
 
     const tempFilePath = path.join(tempPath, req.file.filename);
 
     const fileExt = path.extname(req.file.originalname);
-    const finalName = `${Date.now()}-${req.file.filename}${fileExt}`;
+
+    const baseName = path.basename(req.file.filename, fileExt);
+
+    const finalName = `${Date.now()}-${baseName}${fileExt}`;
 
     const finalFilePath = path.join(imagesPath, finalName);
 
-    fs.renameSync(tempFilePath, finalFilePath);
+    await fs.rename(tempFilePath, finalFilePath);
 
     return res.status(201).send({
       fileName: `/images/${finalName}`,
       originalName: req.file.originalname,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
+export default uploadFile;

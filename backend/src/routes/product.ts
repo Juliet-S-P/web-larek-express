@@ -6,8 +6,8 @@ import {
   deleteProduct,
 } from '../controllers/product';
 
-import { validateCreateProduct } from '../validators/productValidator';
-import { auth } from '../middlewares/auth';
+import { validateCreateProduct, validateUpdateProduct } from '../validators/productValidator';
+import auth from '../middlewares/auth';
 
 const router = Router();
 
@@ -17,14 +17,14 @@ router.post(
   '/',
   auth,
   validateCreateProduct,
-  createProduct
+  createProduct,
 );
 
 router.patch(
   '/:productId',
   auth,
-  validateCreateProduct,
-  updateProduct
+  validateUpdateProduct,
+  updateProduct,
 );
 
 router.delete('/:productId', auth, deleteProduct);

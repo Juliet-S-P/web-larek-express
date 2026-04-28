@@ -1,17 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
 import { Error as MongooseError } from 'mongoose';
-import { AppError } from '../utils/AppError';
 import { isCelebrateError, CelebrateError } from 'celebrate';
+import AppError from '../utils/AppError';
 
 type MongoError = {
   code?: number;
 };
 
-export const errorHandler = (
+const errorHandler = (
   err: unknown,
-  req: Request,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  _next: NextFunction,
 ) => {
   if (isCelebrateError(err)) {
     const celebrateErr = err as CelebrateError;
@@ -49,3 +49,4 @@ export const errorHandler = (
     message: 'Внутренняя ошибка сервера',
   });
 };
+export default errorHandler;

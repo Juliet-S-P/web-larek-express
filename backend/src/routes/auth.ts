@@ -6,7 +6,7 @@ import {
   logout,
   getCurrentUser,
 } from '../controllers/auth';
-import { auth } from '../middlewares/auth';
+import auth from '../middlewares/auth';
 
 const router = Router();
 

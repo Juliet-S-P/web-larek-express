@@ -37,7 +37,8 @@ export default multer({
 
   fileFilter: (_, file, cb) => {
     if (!allowedTypes.includes(file.mimetype)) {
-      return cb(new Error('Only image files allowed'));
+      cb(new Error('Only image files allowed'));
+      return;
     }
 
     cb(null, true);

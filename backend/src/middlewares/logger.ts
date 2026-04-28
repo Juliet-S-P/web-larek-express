@@ -11,7 +11,7 @@ if (!fs.existsSync(logDir)) {
 
 const logFormat = winston.format.combine(
   winston.format.timestamp(),
-  winston.format.json()
+  winston.format.json(),
 );
 
 export const requestLogger = expressWinston.logger({

@@ -45,7 +45,7 @@ const userSchema = new Schema<IUser>(
       default: [],
     },
   },
-  { versionKey: false }
+  { versionKey: false },
 );
 
 export default mongoose.model<IUser>('user', userSchema);

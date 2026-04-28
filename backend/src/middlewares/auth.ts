@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt, { JwtPayload } from 'jsonwebtoken';
-import { AppError } from '../utils/AppError';
+import AppError from '../utils/AppError';
 
-const JWT_SECRET = process.env.JWT_SECRET!;
+const { JWT_SECRET } = process.env;
+
 if (!JWT_SECRET) {
-  throw new Error('JWT_SECRET is not defined in .env');
+  throw new Error('JWT_SECRET is not defined');
 }
 
 interface AuthPayload extends JwtPayload {
@@ -14,12 +15,11 @@ interface AuthPayload extends JwtPayload {
 interface AuthRequest extends Request {
   user?: AuthPayload;
 }
-
-export const auth = (req: AuthRequest, res: Response, next: NextFunction) => {
+const auth = (req: AuthRequest, _res: Response, next: NextFunction) => {
   try {
     const header = req.headers.authorization;
 
-    if (!header || !header.startsWith('Bearer ')) {
+    if (!header?.startsWith('Bearer ')) {
       return next(new AppError('Нет авторизации', 401));
     }
 
@@ -27,14 +27,19 @@ export const auth = (req: AuthRequest, res: Response, next: NextFunction) => {
 
     const payload = jwt.verify(token, JWT_SECRET);
 
-    if (typeof payload === 'string') {
+    if (
+      !payload
+      || typeof payload !== 'object'
+      || !('_id' in payload)
+    ) {
       return next(new AppError('Невалидный токен', 401));
     }
 
     req.user = payload as AuthPayload;
 
-    next();
+    return next();
   } catch {
     return next(new AppError('Невалидный токен', 401));
   }
 };
+export default auth;

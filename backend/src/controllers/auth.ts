@@ -3,15 +3,16 @@ import bcrypt from 'bcryptjs';
 import jwt, { SignOptions, JwtPayload } from 'jsonwebtoken';
 import ms from 'ms';
 import User from '../models/user';
-import { AppError } from '../utils/AppError';
+import AppError from '../utils/AppError';
 
-const JWT_SECRET = process.env.JWT_SECRET as string;
+const { JWT_SECRET } = process.env;
 
-const ACCESS_EXP =
-  (process.env.AUTH_ACCESS_TOKEN_EXPIRY ?? '10m') as ms.StringValue;
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET is not defined');
+}
 
-const REFRESH_EXP =
-  (process.env.AUTH_REFRESH_TOKEN_EXPIRY ?? '7d') as ms.StringValue;
+const ACCESS_EXP = (process.env.AUTH_ACCESS_TOKEN_EXPIRY ?? '10m') as ms.StringValue;
+const REFRESH_EXP = (process.env.AUTH_REFRESH_TOKEN_EXPIRY ?? '7d') as ms.StringValue;
 
 type TokenPayload = JwtPayload & {
   _id: string;
@@ -30,17 +31,9 @@ const signOptions = (exp: ms.StringValue): SignOptions => ({
 });
 
 const generateTokens = (id: string) => {
-  const accessToken = jwt.sign(
-    { _id: id },
-    JWT_SECRET,
-    signOptions(ACCESS_EXP)
-  );
+  const accessToken = jwt.sign({ _id: id }, JWT_SECRET, signOptions(ACCESS_EXP));
 
-  const refreshToken = jwt.sign(
-    { _id: id },
-    JWT_SECRET,
-    signOptions(REFRESH_EXP)
-  );
+  const refreshToken = jwt.sign({ _id: id }, JWT_SECRET, signOptions(REFRESH_EXP));
 
   return { accessToken, refreshToken };
 };
@@ -79,11 +72,8 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       success: true,
       accessToken,
     });
-
   } catch (err) {
-    console.log('REGISTER ERROR:', err);
-
-    if (err && typeof err === 'object' && 'code' in err && (err as any).code === 11000) {
+    if ((err as any)?.code === 11000) {
       return next(new AppError('Пользователь уже существует', 409));
     }
 
@@ -94,13 +84,13 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
 export const login = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const { email, password } = req.body;
 
     const user = await User.findOne({ email }).select(
-      '+password +tokens'
+      '+password +tokens',
     );
 
     if (!user) {
@@ -114,11 +104,11 @@ export const login = async (
     }
 
     const { accessToken, refreshToken } = generateTokens(
-      user._id.toString()
+      user._id.toString(),
     );
 
-    user.tokens = user.tokens || [];
-    user.tokens.push({ token: refreshToken });
+    user.tokens = [...(user.tokens || []), { token: refreshToken }].slice(-5);
+
     await user.save();
 
     res.cookie('refreshToken', refreshToken, {
@@ -128,20 +118,20 @@ export const login = async (
       maxAge: ms(REFRESH_EXP),
     });
 
-    res.send({
+    return res.send({
       user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
 export const refreshAccessToken = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const { refreshToken } = req.cookies;
@@ -153,10 +143,7 @@ export const refreshAccessToken = async (
     let payload: TokenPayload;
 
     try {
-      payload = jwt.verify(
-        refreshToken,
-        JWT_SECRET
-      ) as TokenPayload;
+      payload = jwt.verify(refreshToken, JWT_SECRET) as TokenPayload;
     } catch {
       return next(new AppError('Невалидный токен', 401));
     }
@@ -167,22 +154,19 @@ export const refreshAccessToken = async (
       return next(new AppError('Пользователь не найден', 404));
     }
 
-    const exist = user.tokens.some(
-      (t: { token: string }) => t.token === refreshToken
+    const tokenIndex = user.tokens.findIndex(
+      (t) => t.token === refreshToken,
     );
 
-    if (!exist) {
+    if (tokenIndex === -1) {
       return next(new AppError('Невалидный токен', 401));
     }
 
-    const { accessToken, refreshToken: newRefresh } =
-      generateTokens(user._id.toString());
+    user.tokens.splice(tokenIndex, 1);
 
-    user.tokens = user.tokens.filter(
-      (t: { token: string }) => t.token !== refreshToken
-    );
+    const { accessToken, refreshToken: newRefresh } = generateTokens(user._id.toString());
 
-    user.tokens.push({ token: newRefresh });
+    user.tokens = [...user.tokens.slice(-4), { token: newRefresh }];
 
     await user.save();
 
@@ -193,21 +177,17 @@ export const refreshAccessToken = async (
       maxAge: ms(REFRESH_EXP),
     });
 
-    res.send({
+    return res.send({
       user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
-export const logout = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
+export const logout = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { refreshToken } = req.cookies;
 
@@ -215,16 +195,7 @@ export const logout = async (
       return next(new AppError('Нет токена', 401));
     }
 
-    let payload: TokenPayload;
-
-    try {
-      payload = jwt.verify(
-        refreshToken,
-        JWT_SECRET
-      ) as TokenPayload;
-    } catch {
-      return next(new AppError('Невалидный токен', 401));
-    }
+    const payload = jwt.verify(refreshToken, JWT_SECRET) as TokenPayload;
 
     const user = await User.findById(payload._id).select('+tokens');
 
@@ -232,9 +203,7 @@ export const logout = async (
       return next(new AppError('Пользователь не найден', 404));
     }
 
-    user.tokens = user.tokens.filter(
-      (t: { token: string }) => t.token !== refreshToken
-    );
+    user.tokens = user.tokens.filter((t) => t.token !== refreshToken);
 
     await user.save();
 
@@ -244,19 +213,15 @@ export const logout = async (
       path: '/',
     });
 
-    res.send({ success: true });
+    return res.send({ success: true });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
-export const getCurrentUser = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
+export const getCurrentUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const user = (req as unknown as { user: TokenPayload }).user;
+    const { user } = req as unknown as { user: TokenPayload };
 
     if (!user) {
       return next(new AppError('Нет авторизации', 401));
@@ -268,7 +233,7 @@ export const getCurrentUser = async (
       return next(new AppError('Пользователь не найден', 404));
     }
 
-    res.send({
+    return res.send({
       user: {
         email: dbUser.email,
         name: dbUser.name,
@@ -276,6 +241,6 @@ export const getCurrentUser = async (
       success: true,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };

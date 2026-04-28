@@ -1,47 +1,51 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
 import Product from '../models/product';
-import { AppError } from '../utils/AppError';
+import AppError from '../utils/AppError';
 
 export const getProducts = async (
-  req: Request,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const products = await Product.find({});
 
-    res.send({
+    return res.send({
       items: products,
       total: products.length,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
 export const createProduct = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const product = await Product.create(req.body);
 
     return res.status(201).send({ item: product });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
 export const updateProduct = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const { productId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return next(new AppError('Некорректный id', 400));
+    }
 
     const updated = await Product.findByIdAndUpdate(
       productId,
@@ -49,7 +53,7 @@ export const updateProduct = async (
       {
         new: true,
         runValidators: true,
-      }
+      },
     );
 
     if (!updated) {
@@ -58,17 +62,21 @@ export const updateProduct = async (
 
     return res.send(updated);
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };
 
 export const deleteProduct = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
     const { productId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return next(new AppError('Некорректный id', 400));
+    }
 
     const deleted = await Product.findByIdAndDelete(productId);
 
@@ -80,7 +88,7 @@ export const deleteProduct = async (
       const filePath = path.resolve(
         process.cwd(),
         process.env.UPLOAD_PATH!,
-        deleted.image.fileName.replace('/images/', '')
+        deleted.image.fileName.replace('/images/', ''),
       );
 
       if (fs.existsSync(filePath)) {
@@ -90,6 +98,6 @@ export const deleteProduct = async (
 
     return res.send(deleted);
   } catch (err) {
-    next(err);
+    return next(err);
   }
 };

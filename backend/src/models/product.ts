@@ -42,11 +42,11 @@ const productSchema = new mongoose.Schema<IProduct>({
   },
 });
 
-productSchema.post('findOneAndDelete', function (doc: IProduct | null) {
+productSchema.post('findOneAndDelete', (doc: IProduct | null) => {
   if (doc?.image?.fileName) {
     const filePath = path.join(
       'public',
-      doc.image.fileName.replace('/images/', 'images/')
+      doc.image.fileName.replace('/images/', 'images/'),
     );
 
     if (fs.existsSync(filePath)) {

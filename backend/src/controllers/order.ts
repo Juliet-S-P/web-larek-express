@@ -1,15 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
-import Product, { IProduct } from '../models/product';
-import { AppError } from '../utils/AppError';
 import { faker } from '@faker-js/faker';
+import Product, { IProduct } from '../models/product';
+import AppError from '../utils/AppError';
 
 export const createOrder = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
-    const { items, total, payment, email, phone, address } = req.body;
+    const {
+      items, total,
+    } = req.body;
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return next(new AppError('Список товаров пуст', 400));
@@ -29,7 +31,7 @@ export const createOrder = async (
 
     const calculatedTotal = products.reduce(
       (sum, p) => sum + (p.price ?? 0),
-      0
+      0,
     );
 
     if (calculatedTotal !== total) {
@@ -40,8 +42,8 @@ export const createOrder = async (
       id: faker.string.uuid(),
       total: calculatedTotal,
     });
-
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
+export default createOrder;
