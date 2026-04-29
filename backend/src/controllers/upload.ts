@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs/promises';
 import AppError from '../utils/AppError';
+import HTTP_STATUS from '../constants/httpStatus';
 
 type RequestWithFile = Request & {
   // eslint-disable-next-line no-undef
@@ -21,7 +22,7 @@ const uploadFile = async (
 ) => {
   try {
     if (!req.file) {
-      return next(new AppError('Файл не передан', 400));
+      return next(new AppError('Файл не передан', HTTP_STATUS.BAD_REQUEST));
     }
 
     await fs.mkdir(imagesPath, { recursive: true });
@@ -38,7 +39,7 @@ const uploadFile = async (
 
     await fs.rename(tempFilePath, finalFilePath);
 
-    return res.status(201).send({
+    return res.status(HTTP_STATUS.CREATED).send({
       fileName: `/images/${finalName}`,
       originalName: req.file.originalname,
     });

@@ -1,6 +1,11 @@
-import { Request, Response, NextFunction } from 'express';
+import {
+  Request,
+  Response,
+  NextFunction,
+} from 'express';
 import jwt, { JwtPayload } from 'jsonwebtoken';
 import AppError from '../utils/AppError';
+import HTTP_STATUS from '../constants/httpStatus';
 
 const { JWT_SECRET } = process.env;
 
@@ -12,34 +17,48 @@ interface AuthPayload extends JwtPayload {
   _id: string;
 }
 
-interface AuthRequest extends Request {
+export interface AuthRequest extends Request {
   user?: AuthPayload;
 }
-const auth = (req: AuthRequest, _res: Response, next: NextFunction) => {
+
+const authMiddleware = (
+  req: AuthRequest,
+  _res: Response,
+  next: NextFunction,
+) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader?.startsWith('Bearer ')) {
+    return next(
+      new AppError('Требуется авторизация', HTTP_STATUS.UNAUTHORIZED),
+    );
+  }
+
+  const token = authHeader.split(' ')[1];
+
   try {
-    const header = req.headers.authorization;
+    const payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
 
-    if (!header?.startsWith('Bearer ')) {
-      return next(new AppError('Нет авторизации', 401));
+    if (!payload._id) {
+      return next(
+        new AppError(
+          'Невалидный токен',
+          HTTP_STATUS.UNAUTHORIZED,
+        ),
+      );
     }
 
-    const token = header.split(' ')[1];
-
-    const payload = jwt.verify(token, JWT_SECRET);
-
-    if (
-      !payload
-      || typeof payload !== 'object'
-      || !('_id' in payload)
-    ) {
-      return next(new AppError('Невалидный токен', 401));
-    }
-
-    req.user = payload as AuthPayload;
+    req.user = payload;
 
     return next();
   } catch {
-    return next(new AppError('Невалидный токен', 401));
+    return next(
+      new AppError(
+        'Невалидный токен',
+        HTTP_STATUS.UNAUTHORIZED,
+      ),
+    );
   }
 };
-export default auth;
+
+export default authMiddleware;

@@ -4,6 +4,7 @@ import jwt, { SignOptions, JwtPayload } from 'jsonwebtoken';
 import ms from 'ms';
 import User from '../models/user';
 import AppError from '../utils/AppError';
+import HTTP_STATUS from '../constants/httpStatus';
 
 const { JWT_SECRET } = process.env;
 
@@ -43,7 +44,7 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
     const { email, password, name } = req.body;
 
     if (!email || !password) {
-      return next(new AppError('Некорректные данные', 400));
+      return next(new AppError('Некорректные данные', HTTP_STATUS.BAD_REQUEST));
     }
 
     const hash = await bcrypt.hash(password, 10);
@@ -67,14 +68,14 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
       maxAge: toMs(REFRESH_EXP),
     });
 
-    return res.status(201).send({
+    return res.status(HTTP_STATUS.CREATED).send({
       user: { email: user.email, name: user.name },
       success: true,
       accessToken,
     });
   } catch (err) {
     if ((err as any)?.code === 11000) {
-      return next(new AppError('Пользователь уже существует', 409));
+      return next(new AppError('Пользователь уже существует', HTTP_STATUS.CONFLICT));
     }
 
     return next(err);
@@ -94,13 +95,13 @@ export const login = async (
     );
 
     if (!user) {
-      return next(new AppError('Неверный email или пароль', 401));
+      return next(new AppError('Неверный email или пароль', HTTP_STATUS.UNAUTHORIZED));
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
 
     if (!isMatch) {
-      return next(new AppError('Неверный email или пароль', 401));
+      return next(new AppError('Неверный email или пароль', HTTP_STATUS.UNAUTHORIZED));
     }
 
     const { accessToken, refreshToken } = generateTokens(
@@ -137,7 +138,7 @@ export const refreshAccessToken = async (
     const { refreshToken } = req.cookies;
 
     if (!refreshToken) {
-      return next(new AppError('Нет токена', 401));
+      return next(new AppError('Нет токена', HTTP_STATUS.UNAUTHORIZED));
     }
 
     let payload: TokenPayload;
@@ -145,13 +146,13 @@ export const refreshAccessToken = async (
     try {
       payload = jwt.verify(refreshToken, JWT_SECRET) as TokenPayload;
     } catch {
-      return next(new AppError('Невалидный токен', 401));
+      return next(new AppError('Невалидный токен', HTTP_STATUS.UNAUTHORIZED));
     }
 
     const user = await User.findById(payload._id).select('+tokens');
 
     if (!user) {
-      return next(new AppError('Пользователь не найден', 404));
+      return next(new AppError('Пользователь не найден', HTTP_STATUS.NOT_FOUND));
     }
 
     const tokenIndex = user.tokens.findIndex(
@@ -159,7 +160,7 @@ export const refreshAccessToken = async (
     );
 
     if (tokenIndex === -1) {
-      return next(new AppError('Невалидный токен', 401));
+      return next(new AppError('Невалидный токен', HTTP_STATUS.UNAUTHORIZED));
     }
 
     user.tokens.splice(tokenIndex, 1);
@@ -192,7 +193,7 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
     const { refreshToken } = req.cookies;
 
     if (!refreshToken) {
-      return next(new AppError('Нет токена', 401));
+      return next(new AppError('Нет токена', HTTP_STATUS.UNAUTHORIZED));
     }
 
     const payload = jwt.verify(refreshToken, JWT_SECRET) as TokenPayload;
@@ -200,7 +201,7 @@ export const logout = async (req: Request, res: Response, next: NextFunction) =>
     const user = await User.findById(payload._id).select('+tokens');
 
     if (!user) {
-      return next(new AppError('Пользователь не найден', 404));
+      return next(new AppError('Пользователь не найден', HTTP_STATUS.NOT_FOUND));
     }
 
     user.tokens = user.tokens.filter((t) => t.token !== refreshToken);
@@ -224,13 +225,13 @@ export const getCurrentUser = async (req: Request, res: Response, next: NextFunc
     const { user } = req as unknown as { user: TokenPayload };
 
     if (!user) {
-      return next(new AppError('Нет авторизации', 401));
+      return next(new AppError('Нет авторизации', HTTP_STATUS.UNAUTHORIZED));
     }
 
     const dbUser = await User.findById(user._id);
 
     if (!dbUser) {
-      return next(new AppError('Пользователь не найден', 404));
+      return next(new AppError('Пользователь не найден', HTTP_STATUS.NOT_FOUND));
     }
 
     return res.send({
